@@ -5,12 +5,12 @@ export const ME = 'me';
 
 export const people = {
   me: { id: 'me', name: '汪涛', role: '', assistant: 'Codex（演示占位）' },
-  zhixia: { id: 'zhixia', name: '许知夏', role: '大学同学', assistant: '自带助手' },
-  zhouheng: { id: 'zhouheng', name: '周衡', role: '大学同学', assistant: '自带助手' },
-  linxi: { id: 'linxi', name: '林溪', role: '室友', assistant: '自带助手' },
-  chenmo: { id: 'chenmo', name: '陈默', role: '发小', assistant: null },
-  sutang: { id: 'sutang', name: '苏棠', role: '读书会', assistant: '自带助手' },
-  hechuan: { id: 'hechuan', name: '贺川', role: '读书会', assistant: null },
+  zhixia: { id: 'zhixia', name: '许知夏', role: '大学同学', color: '#f6a68e', assistant: '自带助手' },
+  zhouheng: { id: 'zhouheng', name: '周衡', role: '大学同学', color: '#93d6ba', assistant: '自带助手' },
+  linxi: { id: 'linxi', name: '林溪', role: '室友', color: '#f3b6d0', assistant: '自带助手' },
+  chenmo: { id: 'chenmo', name: '陈默', role: '发小', color: '#c9de8f', assistant: null },
+  sutang: { id: 'sutang', name: '苏棠', role: '读书会', color: '#f2cd8c', assistant: '自带助手' },
+  hechuan: { id: 'hechuan', name: '贺川', role: '读书会', color: '#e3cba8', assistant: null },
 };
 
 // 「今天」的示例消息按当前时间往前推，避免新发的消息比示例消息还早。

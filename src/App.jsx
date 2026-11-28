@@ -23,7 +23,7 @@ function Toast() {
 function Shell() {
   const { state } = useStore();
   return (
-    <div className={`app ${state.aiOpen ? 'has-ai' : ''}`}>
+    <div className={`app ${state.aiOpen ? 'has-ai' : ''}`} data-pane={state.pane}>
       <ConversationList />
       <ChatView />
       {state.aiOpen && !state.meeting && <AssistantPanel convId={state.activeId} />}

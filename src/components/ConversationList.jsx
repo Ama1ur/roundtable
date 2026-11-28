@@ -1,7 +1,34 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Icon, { Ring } from './Icon.jsx';
 import { ConvAvatar, PersonAvatar } from './Avatar.jsx';
 import { useStore, convTitle, people, ME } from '../store.jsx';
+
+// 主题：彩色（默认）/ 黑白 / 黑夜。记在本机浏览器里。
+const THEMES = [
+  ['color', '彩色'],
+  ['light', '黑白'],
+  ['dark', '黑夜'],
+];
+
+function useTheme() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('roundtable-theme');
+      return THEMES.some(([k]) => k === saved) ? saved : 'color';
+    } catch {
+      return 'color';
+    }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('roundtable-theme', theme);
+    } catch {
+      /* 存不了也不影响使用 */
+    }
+  }, [theme]);
+  return [theme, setTheme];
+}
 
 function previewOf(conv, msg) {
   if (!msg) return '还没有消息';
@@ -14,6 +41,7 @@ function previewOf(conv, msg) {
 export default function ConversationList() {
   const { state, dispatch } = useStore();
   const [query, setQuery] = useState('');
+  const [theme, setTheme] = useTheme();
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -74,7 +102,20 @@ export default function ConversationList() {
       <footer className="list-foot">
         <PersonAvatar id={ME} size={34} />
         <span className="list-me">汪涛</span>
-        <span className="demo-tag" title="前端样稿：数据为虚构示例，仅保存在本页，刷新后重置">演示数据</span>
+        <span className="theme-dots" role="radiogroup" aria-label="主题">
+          {THEMES.map(([k, label]) => (
+            <button
+              key={k}
+              role="radio"
+              aria-checked={theme === k}
+              className={`theme-dot is-${k} ${theme === k ? 'is-on' : ''}`}
+              onClick={() => setTheme(k)}
+              title={`${label}主题`}
+              aria-label={`${label}主题`}
+            />
+          ))}
+        </span>
+        <span className="demo-tag" title="前端样稿：数据为虚构示例，仅保存在本页，刷新后重置">演示</span>
       </footer>
     </aside>
   );

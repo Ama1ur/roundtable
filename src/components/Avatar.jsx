@@ -5,7 +5,7 @@ export function PersonAvatar({ id, size = 40 }) {
   const p = people[id];
   if (!p) return null;
   return (
-    <span className={`avatar ${id === 'me' ? 'tone-0' : ''}`} style={{ width: size, height: size, fontSize: size * 0.4 }} title={p.name}>
+    <span className={`avatar ${id === 'me' ? 'tone-0' : ''}`} style={{ width: size, height: size, fontSize: size * 0.4, '--av': p.color }} title={p.name}>
       {p.name.slice(-1)}
     </span>
   );

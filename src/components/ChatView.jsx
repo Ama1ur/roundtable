@@ -23,11 +23,17 @@ function FileCard({ file }) {
 
 function Message({ conv, msg, prev, compact }) {
   const { dispatch } = useStore();
+  const [open, setOpen] = useState(false); // 触屏没有悬停：点一下消息展开操作
+  const actions = useRef(null);
+  useEffect(() => {
+    // 展开的操作如果被输入框挡住，滚进可见范围
+    if (open) actions.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [open]);
   const mine = msg.from === ME;
   const grouped = prev && !prev.system && prev.from === msg.from && prev.day === msg.day;
   const showName = conv.type === 'group' && !mine && !grouped;
   const quoted = msg.replyTo ? conv.messages.find((x) => x.id === msg.replyTo) : null;
-  const cls = ['msg', mine && 'is-mine', grouped && 'is-grouped', msg.local && 'is-local', msg.local && msg.viaAI && 'is-landed'].filter(Boolean).join(' ');
+  const cls = ['msg', mine && 'is-mine', grouped && 'is-grouped', msg.local && 'is-local', msg.local && msg.viaAI && 'is-landed', open && 'is-open'].filter(Boolean).join(' ');
 
   return (
     <div className={cls}>
@@ -35,7 +41,7 @@ function Message({ conv, msg, prev, compact }) {
       <div className="msg-body">
         {showName && <span className="msg-name">{people[msg.from].name}</span>}
         <div className="msg-row">
-          <div className={`bubble ${msg.file ? 'has-file' : ''}`}>
+          <div className={`bubble ${msg.file ? 'has-file' : ''}`} onClick={() => setOpen((v) => !v)}>
             {msg.replyTo && (
               <span className="quote">
                 <span className="quote-name">{quoted ? (quoted.from === ME ? '你' : people[quoted.from].name) : ''}</span>
@@ -45,11 +51,11 @@ function Message({ conv, msg, prev, compact }) {
             {msg.file ? <FileCard file={msg.file} /> : <span className="bubble-text">{msg.text}</span>}
             <span className="bubble-time">{msg.time}</span>
           </div>
-          <div className="msg-actions">
-            <button onClick={() => dispatch({ type: 'SET_REPLY', msgId: msg.id })} title="回复这条消息" aria-label="回复">
+          <div className="msg-actions" ref={actions}>
+            <button onClick={() => { setOpen(false); dispatch({ type: 'SET_REPLY', msgId: msg.id }); }} title="回复这条消息" aria-label="回复">
               <Icon name="reply" size={15} />
             </button>
-            <button onClick={() => dispatch({ type: 'SET_AI_QUOTE', quote: { convId: conv.id, msgId: msg.id } })} title="带去私下问我的 AI（仅你可见）" aria-label="问我的 AI">
+            <button onClick={() => { setOpen(false); dispatch({ type: 'SET_AI_QUOTE', quote: { convId: conv.id, msgId: msg.id } }); }} title="带去私下问我的 AI（仅你可见）" aria-label="问我的 AI">
               <Ring size={15} dot />
             </button>
           </div>
@@ -68,6 +74,16 @@ function Message({ conv, msg, prev, compact }) {
 // 头像旁的小卫星表示这个人带着自己的 AI；只有自己的那颗可以点开，AI 思考时它会绕着我转。
 const ARC = { width: 600, radius: 520, bottom: 78, spread: 27 };
 
+// 按可用宽度算出弧的几何：宽屏用固定尺寸；窄屏收紧半径和张角，让所有座位都落在屏幕内。
+function arcGeometry(available) {
+  const width = Math.min(ARC.width, Math.max(280, available));
+  if (width >= ARC.width) return { ...ARC, avatar: 46 };
+  const radius = Math.min(ARC.radius, width * 0.85);
+  const reach = width / 2 - 34; // 最外侧座位中心到中线的距离，留出头像和小卫星的位置
+  const spread = Math.min(ARC.spread, (Math.asin(Math.min(1, reach / radius)) * 180) / Math.PI);
+  return { width, radius, spread, bottom: 64, avatar: 40 };
+}
+
 function TableArc({ conv }) {
   const { state, dispatch } = useStore();
   const others = conv.members.filter((id) => id !== ME);
@@ -75,26 +91,38 @@ function TableArc({ conv }) {
   const seats = [...others.slice(0, half), ME, ...others.slice(half)];
   const last = [...conv.messages].reverse().find((x) => !x.system);
   const busy = (state.aiThreads[conv.id] ?? []).some((it) => it.pending || it.fresh);
-  const cy = ARC.bottom - ARC.radius;
-  const edge = ARC.radius * Math.SQRT1_2;
-  const d = `M ${ARC.width / 2 - edge} ${cy + edge} A ${ARC.radius} ${ARC.radius} 0 0 0 ${ARC.width / 2 + edge} ${cy + edge}`;
+  const box = useRef(null);
+  const [available, setAvailable] = useState(ARC.width);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setAvailable(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const G = arcGeometry(available);
+  const cy = G.bottom - G.radius;
+  const edge = G.radius * Math.SQRT1_2;
+  const d = `M ${G.width / 2 - edge} ${cy + edge} A ${G.radius} ${G.radius} 0 0 0 ${G.width / 2 + edge} ${cy + edge}`;
 
   return (
-    <div className="arc" aria-label="圆桌成员" key={conv.id}>
-      <div className="arc-inner">
-        <svg className="arc-svg" width={ARC.width} height="140" aria-hidden="true">
+    <div className={`arc ${G.width < ARC.width ? 'is-tight' : ''}`} aria-label="圆桌成员" key={conv.id} ref={box} style={{ height: G.bottom + 70 }}>
+      <div className="arc-inner" style={{ width: G.width, marginLeft: -G.width / 2 }}>
+        <svg className="arc-svg" width={G.width} height="140" aria-hidden="true">
           <path d={d} pathLength="1" />
         </svg>
         {seats.map((id, i) => {
           const t = seats.length === 1 ? 0 : (i / (seats.length - 1)) * 2 - 1;
-          const a = (t * ARC.spread * Math.PI) / 180;
-          const style = { left: ARC.width / 2 + ARC.radius * Math.sin(a), top: cy + ARC.radius * Math.cos(a), '--i': i };
+          const a = (t * G.spread * Math.PI) / 180;
+          const style = { left: G.width / 2 + G.radius * Math.sin(a), top: cy + G.radius * Math.cos(a), '--i': i };
           const p = people[id];
           const isMe = id === ME;
           return (
             <div key={id} className={`arc-seat ${last?.from === id ? 'is-last' : ''}`} style={style}>
               <span className="arc-avatar">
-                <PersonAvatar id={id} size={46} />
+                <PersonAvatar id={id} size={G.avatar} />
                 {p.assistant &&
                   (isMe ? (
                     <span className={`orbit ${busy ? 'is-busy' : ''}`}>
@@ -120,10 +148,12 @@ function TableArc({ conv }) {
 
 export function MessageList({ convId, compact = false }) {
   const conv = useConversation(convId);
+  const { state } = useStore();
   const ref = useRef(null);
+  // 窄屏下聊天栏从隐藏变为显示时（state.pane 变化），需要重新滚到底部。
   useLayoutEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [convId, conv.messages.length]);
+  }, [convId, conv.messages.length, state.pane]);
 
   return (
     <div className={`messages ${compact ? 'is-compact' : ''}`} ref={ref}>
@@ -161,8 +191,9 @@ export function Composer({ convId, compact = false }) {
     const el = ta.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 140) + 'px';
-  }, [text]);
+    // 栏目隐藏时量不到高度，留给浏览器按一行处理，等显示后再量。
+    if (el.scrollHeight) el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+  }, [text, state.pane]);
 
   useEffect(() => {
     if (replyMsg) ta.current?.focus();
@@ -235,7 +266,12 @@ export default function ChatView() {
   return (
     <section className="chat">
       <header className="chat-head">
-        <ConvAvatar conv={conv} size={44} />
+        <button className="icon-btn back-btn" onClick={() => dispatch({ type: 'SET_PANE', pane: 'list' })} title="返回会话列表" aria-label="返回会话列表">
+          <Icon name="back" size={20} />
+        </button>
+        <span className="chat-avatar">
+          <ConvAvatar conv={conv} size={44} />
+        </span>
         <div className="chat-title">
           <h2>{title}</h2>
           <p>{sub}</p>

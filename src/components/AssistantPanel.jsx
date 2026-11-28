@@ -3,6 +3,15 @@ import Icon, { Ring } from './Icon.jsx';
 import { ConvAvatar } from './Avatar.jsx';
 import { useStore, useConversation, useAskAssistant, convTitle, convDestination, people, ME } from '../store.jsx';
 import { quickPrompts } from '../services/assistant.js';
+import { listCodexThreads } from '../services/localCodex.js';
+import CodexReply from './CodexReply.jsx';
+
+const demoOnly = import.meta.env.MODE === 'friends';
+
+const codexPrompts = [
+  { label: '读设计说明', prompt: '请用工具读取圆桌项目的 docs/DESIGN.md，告诉我当前默认主题和线条宽度，用纯文本标出项目相对路径和行号。只读取这个文件。' },
+  { label: '试一次授权', prompt: '请用终端原样运行 /bin/echo ROUNDTABLE_APPROVAL_TEST 一次，演示命令授权。如果我拒绝，请停止。不要调用其他工具。' },
+];
 
 function AutoTextarea({ value, onChange, className }) {
   const ref = useRef(null);
@@ -100,20 +109,40 @@ export default function AssistantPanel({ convId, embedded = false }) {
   const thread = state.aiThreads[convId] ?? [];
   const { ask, quoteMsg } = useAskAssistant(convId);
   const [text, setText] = useState('');
+  const [catalog, setCatalog] = useState(null);
+  const [catalogError, setCatalogError] = useState('');
+  const [reload, setReload] = useState(0);
+  const assistant = demoOnly ? 'demo' : state.codexSources[convId] ?? '';
+  const source = assistant === 'demo' ? '' : assistant;
+  const activeCodex = Object.entries(state.aiThreads).find(([, items]) =>
+    items.some((item) => item.provider === 'codex' && item.pending));
+  const codexElsewhere = !!activeCodex && activeCodex[0] !== convId;
   const scroller = useRef(null);
   const input = useRef(null);
   const busy = thread.some((it) => it.pending || it.fresh);
+  const blocked = !assistant || busy || (!!source && (!catalog?.threads.some((item) => item.id === source) || codexElsewhere));
+
+  useEffect(() => {
+    if (demoOnly) return;
+    let stale = false;
+    listCodexThreads().then((value) => {
+      if (!stale) setCatalog(value);
+    }).catch((error) => {
+      if (!stale) setCatalogError(error.message);
+    });
+    return () => { stale = true; };
+  }, [reload]);
 
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [convId, thread.length, busy, thread[thread.length - 1]?.draft?.status]);
+  }, [convId, busy, thread]);
 
   useEffect(() => {
     if (quoteMsg) input.current?.focus();
   }, [quoteMsg]);
 
   const submit = (prompt) => {
-    if (busy || !prompt.trim()) return;
+    if (blocked || !prompt.trim()) return;
     ask(prompt);
     setText('');
   };
@@ -129,8 +158,9 @@ export default function AssistantPanel({ convId, embedded = false }) {
               <Icon name="lock" size={12} /> 仅你可见
             </span>
           </div>
-          <button className="icon-btn" onClick={() => dispatch({ type: 'SET_AI', open: false })} title="收起" aria-label="收起我的 AI">
-            <Icon name="x" size={18} />
+          <button className="icon-btn ai-close" onClick={() => dispatch({ type: 'SET_AI', open: false })} title="收起，回到聊天" aria-label="收起我的 AI，回到聊天">
+            <Icon name="x" size={18} className="only-wide" />
+            <Icon name="back" size={20} className="only-narrow" />
           </button>
         </header>
       )}
@@ -140,7 +170,36 @@ export default function AssistantPanel({ convId, embedded = false }) {
           <ConvAvatar conv={conv} size={18} />
           <b>{convTitle(conv)}</b>
         </p>
-        <p className="ai-demo-note">演示助手 · 尚未连接你的 Codex，回复均为示例内容</p>
+        {!demoOnly && <label className="codex-picker">
+          <span>助手会话</span>
+          <select value={assistant} disabled={busy} onChange={(e) => dispatch({ type: 'SET_CODEX_SOURCE', convId, source: e.target.value })}>
+            <option value="" disabled>请选择助手会话</option>
+            <option value="demo">演示助手</option>
+            {source && !catalog?.threads.some((item) => item.id === source) && <option value={source}>已选 Codex 会话</option>}
+            {catalog?.threads.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.title} · {new Date(item.updatedAt * 1000).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })}
+              </option>
+            ))}
+          </select>
+        </label>}
+        <p className="ai-demo-note">
+          {catalogError || (source ? '本机 Codex · 从所选会话的已完成回合继续'
+            : assistant === 'demo' ? '当前使用演示助手 · 回复为示例'
+              : catalog?.threads.length ? '请选择一条已有 Codex 会话，再发送提问'
+                : catalog ? '圆桌项目暂无可选的 Codex 会话'
+                  : '正在读取本机 Codex 会话…')}
+        </p>
+        {!demoOnly && catalogError && (
+          <button className="codex-action" onClick={() => { setCatalogError(''); setReload((value) => value + 1); }}>
+            重试连接
+          </button>
+        )}
+        {source && codexElsewhere && (
+          <button className="codex-action" onClick={() => dispatch({ type: 'SELECT', id: activeCodex[0] })}>
+            返回正在运行的 Codex 会话
+          </button>
+        )}
       </div>
 
       <div className="ai-scroll" ref={scroller}>
@@ -165,6 +224,8 @@ export default function AssistantPanel({ convId, embedded = false }) {
               )}
               <span className="ai-me-text">{it.text}</span>
             </div>
+          ) : !demoOnly && it.provider === 'codex' ? (
+            <CodexReply key={it.id} convId={convId} item={it} renderDraft={() => <DraftCard conv={conv} item={it} />} />
           ) : (
             <div key={it.id} className="ai-reply">
               {it.pending ? (
@@ -194,8 +255,8 @@ export default function AssistantPanel({ convId, embedded = false }) {
 
       <div className="ai-foot">
         <div className="chips">
-          {quickPrompts.map((q) => (
-            <button key={q.label} onClick={() => submit(q.prompt)} disabled={busy}>
+          {(source ? codexPrompts : assistant === 'demo' ? quickPrompts : []).map((q) => (
+            <button key={q.label} onClick={() => submit(q.prompt)} disabled={blocked}>
               {q.label}
             </button>
           ))}
@@ -217,7 +278,7 @@ export default function AssistantPanel({ convId, embedded = false }) {
             ref={input}
             rows={2}
             value={text}
-            placeholder="私下问我的 AI…"
+            placeholder={source ? "私下问 Codex…" : "私下问我的 AI…"}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -226,7 +287,7 @@ export default function AssistantPanel({ convId, embedded = false }) {
               }
             }}
           />
-          <button className="send-btn is-small" onClick={() => submit(text)} disabled={busy || !text.trim()} aria-label="问我的 AI">
+          <button className="send-btn is-small" onClick={() => submit(text)} disabled={blocked || !text.trim()} aria-label="问我的 AI">
             <Icon name="send" size={16} />
           </button>
         </div>

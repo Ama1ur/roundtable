@@ -24,7 +24,8 @@ export default function MeetingView() {
   const conv = useConversation(convId);
   const [mic, setMic] = useState(false);
   const [cam, setCam] = useState(false);
-  const [side, setSide] = useState('chat'); // chat | ai | null
+  // 窄屏下侧栏会盖住整张圆桌，所以默认收起。
+  const [side, setSide] = useState(() => (window.innerWidth < 720 ? null : 'chat')); // chat | ai | null
   const [elapsed, setElapsed] = useState(0);
   const [speaker, setSpeaker] = useState(0);
 
